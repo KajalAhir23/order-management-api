@@ -1,4 +1,4 @@
-const { body, param, validationResult } = require('express-validator');
+const { body, param, query, validationResult } = require('express-validator');
 const { ORDER_STATUSES } = require('../utils/orderStatus');
 
 const handleValidationErrors = (req, res, next) => {
@@ -94,4 +94,30 @@ const validateStatusUpdate = [
 
   handleValidationErrors,
 ];
-module.exports = { validateCreateOrder, validateUpdateOrder, validateObjectId, validateStatusUpdate };
+// GET all ke filters check karta hai (sab optional hain)
+const validateOrderFilters = [
+  query('status')
+    .optional()
+    .isIn(ORDER_STATUSES)
+    .withMessage(`Status must be one of: ${ORDER_STATUSES.join(', ')}`),
+
+  query('startDate')
+    .optional()
+    .isISO8601()
+    .withMessage('startDate must be a valid date like 2026-12-15'),
+
+  query('endDate')
+    .optional()
+    .isISO8601()
+    .withMessage('endDate must be a valid date like 2026-12-16')
+    .bail()
+    .custom((value, { req }) => {
+      if (req.query.startDate && new Date(value) < new Date(req.query.startDate)) {
+        throw new Error('endDate cannot be before startDate');
+      }
+      return true;
+    }),
+
+  handleValidationErrors,
+];
+module.exports = { validateCreateOrder, validateUpdateOrder, validateObjectId, validateStatusUpdate, validateOrderFilters };

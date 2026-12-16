@@ -60,9 +60,32 @@ const createOrder = async (req, res) => {
 };
 
 // GET /api/orders
-const getAllOrders = async (req, res) => {
+// GET /api/orders?status=Pending&startDate=2026-12-15&endDate=2026-12-16
+const getAllOrders = async (req, res, next) => {
   try {
-    const orders = await Order.find().sort({ createdAt: -1 });
+    const { status, startDate, endDate } = req.query;
+
+    const filter = {};
+
+    if (status) {
+      filter.status = status;
+    }
+
+    if (startDate || endDate) {
+      filter.orderDate = {};
+
+      if (startDate) {
+        filter.orderDate.$gte = new Date(startDate);
+      }
+
+      if (endDate) {
+        const end = new Date(endDate);
+        end.setUTCHours(23, 59, 59, 999);
+        filter.orderDate.$lte = end;
+      }
+    }
+
+    const orders = await Order.find(filter).sort({ createdAt: -1 });
 
     return res.status(200).json({
       success: true,
@@ -70,10 +93,7 @@ const getAllOrders = async (req, res) => {
       data: orders,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+    next(error);
   }
 };
 
@@ -103,7 +123,7 @@ const getOrderById = async (req, res) => {
       data: order,
     });
   } catch (error) {
-    return res.status(500).json({ 
+    return res.status(500).json({
       success: false,
       message: error.message,
     });
