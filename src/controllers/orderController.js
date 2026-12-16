@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const calculateTotal = require('../utils/calculateTotal');
 const generateOrderNumber = require('../utils/generateOrderNumber');
+const { isFinalStatus } = require('../utils/orderStatus');
 
 // POST /api/orders
 const createOrder = async (req, res) => {
@@ -98,11 +99,61 @@ const getOrderById = async (req, res) => {
       data: order,
     });
   } catch (error) {
-    return res.status(500).json({
+    return res.status(500).json({ 
       success: false,
       message: error.message,
     });
   }
 };
 
-module.exports = { createOrder, getAllOrders, getOrderById };
+
+// PUT /api/orders/:id
+const updateOrder = async (req, res, next) => {
+  try {
+    const { customerName, items } = req.body;
+
+    if (customerName === undefined && items === undefined) {
+      return res.status(400).json({
+        success: false,
+        message: 'Provide customerName or items to update',
+      });
+    }
+
+    const order = await Order.findById(req.params.id);
+
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: 'Order not found',
+      });
+    }
+
+    // Delivered ya Cancelled order change nahi hoga
+    if (isFinalStatus(order.status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot modify an order that is ${order.status}`,
+      });
+    }
+
+    if (customerName !== undefined) {
+      order.customerName = customerName;
+    }
+
+    if (items !== undefined) {
+      order.items = items;
+      order.totalAmount = calculateTotal(items);
+    }
+
+    await order.save();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Order updated successfully',
+      data: order,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+module.exports = { createOrder, getAllOrders, getOrderById, updateOrder };
