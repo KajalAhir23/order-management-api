@@ -4,6 +4,7 @@ const {
   getAllOrders,
   getOrderById,
   updateOrder,
+  deleteOrder,
 } = require('../controllers/orderController');
 const {
   validateCreateOrder,
@@ -17,5 +18,6 @@ router.post('/', validateCreateOrder, createOrder);
 router.get('/', getAllOrders);
 router.get('/:id', validateObjectId, getOrderById);
 router.put('/:id', validateObjectId, validateUpdateOrder, updateOrder);
+router.delete('/:id', validateObjectId, deleteOrder);
 
 module.exports = router;

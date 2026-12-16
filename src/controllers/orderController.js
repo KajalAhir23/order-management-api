@@ -156,4 +156,35 @@ const updateOrder = async (req, res, next) => {
     next(error);
   }
 };
-module.exports = { createOrder, getAllOrders, getOrderById, updateOrder };
+// DELETE /api/orders/:id
+const deleteOrder = async (req, res, next) => {
+  try {
+    const order = await Order.findById(req.params.id);
+
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: 'Order not found',
+      });
+    }
+
+    // Delivered ya Cancelled order delete nahi hoga
+    if (isFinalStatus(order.status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot delete an order that is ${order.status}`,
+      });
+    }
+
+    await order.deleteOne();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Order deleted successfully',
+      data: { orderNumber: order.orderNumber },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+module.exports = { createOrder, getAllOrders, getOrderById, updateOrder, deleteOrder };
