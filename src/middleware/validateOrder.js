@@ -1,4 +1,5 @@
 const { body, param, validationResult } = require('express-validator');
+const { ORDER_STATUSES } = require('../utils/orderStatus');
 
 const handleValidationErrors = (req, res, next) => {
   const result = validationResult(req);
@@ -82,4 +83,15 @@ const validateUpdateOrder = [
 
   handleValidationErrors,
 ];
-module.exports = { validateCreateOrder, validateUpdateOrder, validateObjectId };
+// Status update ke liye: status zaroori hai aur 5 allowed values mein se ek hona chahiye
+const validateStatusUpdate = [
+  body('status')
+    .notEmpty()
+    .withMessage('Status is required')
+    .bail()
+    .isIn(ORDER_STATUSES)
+    .withMessage(`Status must be one of: ${ORDER_STATUSES.join(', ')}`),
+
+  handleValidationErrors,
+];
+module.exports = { validateCreateOrder, validateUpdateOrder, validateObjectId, validateStatusUpdate };

@@ -2,7 +2,11 @@ const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const calculateTotal = require('../utils/calculateTotal');
 const generateOrderNumber = require('../utils/generateOrderNumber');
-const { isFinalStatus } = require('../utils/orderStatus');
+const {
+  isFinalStatus,
+  isValidTransition,
+  STATUS_TRANSITIONS,
+} = require('../utils/orderStatus');
 
 // POST /api/orders
 const createOrder = async (req, res) => {
@@ -187,4 +191,48 @@ const deleteOrder = async (req, res, next) => {
     next(error);
   }
 };
-module.exports = { createOrder, getAllOrders, getOrderById, updateOrder, deleteOrder };
+
+// PATCH /api/orders/:id/status
+const updateOrderStatus = async (req, res, next) => {
+  try {
+    const { status } = req.body;
+
+    const order = await Order.findById(req.params.id);
+
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: 'Order not found',
+      });
+    }
+
+    // Delivered ya Cancelled order ka status kabhi nahi badlega
+    if (isFinalStatus(order.status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Order is already ${order.status}, its status cannot be changed`,
+      });
+    }
+
+    // Sirf allowed transition chalega
+    if (!isValidTransition(order.status, status)) {
+      const allowed = STATUS_TRANSITIONS[order.status].join(', ');
+      return res.status(400).json({
+        success: false,
+        message: `Invalid status change from ${order.status} to ${status}. Allowed: ${allowed}`,
+      });
+    }
+
+    order.status = status;
+    await order.save();
+
+    return res.status(200).json({
+      success: true,
+      message: `Order status updated to ${status}`,
+      data: order,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+module.exports = { createOrder, getAllOrders, getOrderById, updateOrder, deleteOrder, updateOrderStatus };

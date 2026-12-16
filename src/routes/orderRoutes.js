@@ -5,10 +5,12 @@ const {
   getOrderById,
   updateOrder,
   deleteOrder,
+  updateOrderStatus,
 } = require('../controllers/orderController');
 const {
   validateCreateOrder,
   validateUpdateOrder,
+  validateStatusUpdate,
   validateObjectId,
 } = require('../middleware/validateOrder');
 
@@ -18,6 +20,7 @@ router.post('/', validateCreateOrder, createOrder);
 router.get('/', getAllOrders);
 router.get('/:id', validateObjectId, getOrderById);
 router.put('/:id', validateObjectId, validateUpdateOrder, updateOrder);
+router.patch('/:id/status', validateObjectId, validateStatusUpdate, updateOrderStatus);
 router.delete('/:id', validateObjectId, deleteOrder);
 
 module.exports = router;
