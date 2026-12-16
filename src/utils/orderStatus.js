@@ -18,4 +18,5 @@ const isValidTransition = (currentStatus, newStatus) => {
 const isFinalStatus = (status) => {
     return FINAL_STATUSES.includes(status);
 }
+
 module.exports = { ORDER_STATUSES, STATUS_TRANSITIONS, FINAL_STATUSES, isValidTransition, isFinalStatus };
