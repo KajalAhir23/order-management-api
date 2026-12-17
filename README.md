@@ -1,7 +1,7 @@
 # Order Management API
 
 A REST API to manage customer orders, built with **Node.js, Express and MongoDB**.
-It supports creating orders with multiple products, automatic order numbers, automatic total calculation, status workflow with validation, filtering, and protection of finished orders.
+It supports creating orders with multiple products, automatic order numbers, automatic total calculation, a status workflow with validation, filtering, and protection of finished orders.
 
 ---
 
@@ -10,14 +10,15 @@ It supports creating orders with multiple products, automatic order numbers, aut
 1. [Features](#features)
 2. [Tech Stack](#tech-stack)
 3. [Project Structure](#project-structure)
-4. [Setup Instructions](#setup-instructions)
-5. [Environment Variables](#environment-variables)
-6. [Order Data Model](#order-data-model)
-7. [Business Rules](#business-rules)
-8. [API Documentation](#api-documentation)
-9. [Error Response Format](#error-response-format)
-10. [Testing with Postman](#testing-with-postman)
-11. [Test Cases](#test-cases)
+4. [System Design and Architecture](#system-design-and-architecture)
+5. [Setup Instructions](#setup-instructions)
+6. [Environment Variables](#environment-variables)
+7. [Order Data Model](#order-data-model)
+8. [Business Rules](#business-rules)
+9. [API Documentation](#api-documentation)
+10. [Error Response Format](#error-response-format)
+11. [Testing with Postman](#testing-with-postman)
+12. [Test Cases](#test-cases)
 
 ---
 
@@ -74,6 +75,205 @@ order-management-api/
 ├── package.json
 └── README.md
 ```
+
+---
+
+## System Design and Architecture
+
+### 1. Overview
+
+The application is a single backend service that follows a **layered architecture**. Each layer has one job and only talks to the layer next to it. This keeps the code easy to read, test and change.
+
+```
+Client (Postman / any frontend)
+        |
+        |  HTTP + JSON
+        v
+Node.js + Express server (port 5000)
+   Routes -> Validation -> Controller -> Utils / Model
+        |
+        |  Mongoose
+        v
+MongoDB (local or Atlas)
+```
+
+### 2. Component Diagram
+
+```mermaid
+flowchart TD
+    A["Client (Postman or frontend)"] -->|"HTTP request with JSON"| B["Express app (app.js)"]
+    B --> C["express.json parses the body"]
+    C --> D["Routes (orderRoutes.js)"]
+    D --> E["Validation middleware (validateOrder.js)"]
+    E -->|"invalid input"| G["400 Validation failed"]
+    E -->|"valid input"| F["Controller (orderController.js)"]
+    F --> H["Utils: calculateTotal, generateOrderNumber, orderStatus"]
+    F --> I["Model (Order.js, Mongoose)"]
+    I --> J[("MongoDB")]
+    F -->|"error thrown"| K["Global error handler (errorHandler.js)"]
+    B -->|"no route matched"| L["notFound handler (404)"]
+    F -->|"JSON response"| A
+    G --> A
+    K --> A
+    L --> A
+```
+
+### 3. Responsibility of Each Layer
+
+| Layer | File(s) | Responsibility |
+|-------|---------|----------------|
+| Entry point | `server.js` | Loads `.env`, connects the database, starts the server |
+| App setup | `app.js` | Creates the Express app, JSON parsing, mounts routes and error handlers |
+| Routes | `orderRoutes.js` | Maps each URL and HTTP method to middleware and a controller |
+| Validation | `validateOrder.js` | Checks the request (body, ID, query) before the controller runs |
+| Controller | `orderController.js` | Business logic of each API: find, check rules, save, respond |
+| Utilities | `calculateTotal.js`, `generateOrderNumber.js`, `orderStatus.js` | Small reusable helpers for total, order number and status rules |
+| Model | `Order.js` | Schema, data types and database-level validation |
+| Error handling | `errorHandler.js` | One place that turns any error into a clean JSON response |
+| Config | `db.js` | MongoDB connection |
+
+### 4. Request Lifecycle: Create Order
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant R as Router
+    participant V as Validator
+    participant K as Controller
+    participant U as Utils
+    participant M as Order Model
+    participant D as MongoDB
+
+    C->>R: POST /api/orders
+    R->>V: validateCreateOrder
+    alt invalid input
+        V-->>C: 400 Validation failed
+    else valid input
+        V->>K: createOrder
+        K->>U: calculateTotal(items)
+        U-->>K: totalAmount
+        K->>U: generateOrderNumber()
+        U->>D: does this order number already exist?
+        D-->>U: no
+        U-->>K: ORD-YYYYMMDD-XXXX
+        K->>M: Order.create(...)
+        M->>D: insert document
+        D-->>M: saved
+        M-->>K: order
+        K-->>C: 201 Created
+    end
+```
+
+If anything fails inside the controller, it calls `next(error)` and the global error handler sends the response.
+
+### 5. Order Status Workflow (State Machine)
+
+An order moves in one direction only. Delivered and Cancelled are final states.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending : order created
+    Pending --> Confirmed
+    Pending --> Cancelled
+    Confirmed --> Shipped
+    Confirmed --> Cancelled
+    Shipped --> Delivered
+    Delivered --> [*]
+    Cancelled --> [*]
+```
+
+The allowed moves are stored in one map in `orderStatus.js`. The controller and the validation both read from it, so the rules live in a single place.
+
+### 6. Status Update Decision Flow
+
+```mermaid
+flowchart TD
+    A["PATCH /api/orders/:id/status"] --> B{"Valid ID and valid status value?"}
+    B -- No --> X1["400 Validation failed"]
+    B -- Yes --> C{"Order exists?"}
+    C -- No --> X2["404 Order not found"]
+    C -- Yes --> D{"Is the order Delivered or Cancelled?"}
+    D -- Yes --> X3["400 Status cannot be changed"]
+    D -- No --> E{"Is the transition allowed?"}
+    E -- No --> X4["400 Invalid status change"]
+    E -- Yes --> F["Save new status and return 200 OK"]
+```
+
+The update (PUT) and delete (DELETE) APIs use the same lock check: if the order is Delivered or Cancelled, they return `400`.
+
+### 7. Data Model Design
+
+```mermaid
+erDiagram
+    ORDER ||--|{ ITEM : "contains (embedded)"
+    ORDER {
+        ObjectId _id PK
+        string orderNumber UK
+        string customerName
+        number totalAmount
+        string status
+        date orderDate
+        date createdAt
+        date updatedAt
+    }
+    ITEM {
+        string productName
+        number price
+        number quantity
+    }
+```
+
+The items are **embedded** inside the order document instead of being stored in a separate collection. An order and its items are always read and written together, so one document gives faster reads, no joins, and an atomic save of the whole order.
+
+### 8. Filtering Flow
+
+`GET /api/orders?status=Delivered&startDate=2026-12-15&endDate=2026-12-16`
+
+1. `validateOrderFilters` checks the status value, the date format, and that `endDate` is not before `startDate`.
+2. The controller builds a MongoDB filter object from only the filters that were sent.
+3. `endDate` is moved to the last millisecond of that day, so the whole end day is included.
+4. `Order.find(filter)` runs with the newest orders first. With no filters, all orders are returned.
+
+### 9. Key Design Decisions
+
+| Decision | Reason |
+|----------|--------|
+| Layered structure (routes, controller, model, utils) | Separation of concerns: each file has one job and is easy to change |
+| Validation in middleware, before the controller | Bad data never reaches the business logic |
+| One global error handler | Every error returns the same JSON shape, with no repeated code |
+| Total calculated on the server | The client cannot send a wrong or fake amount |
+| Order number generated on the server, checked against the database, with a unique index | Numbers are readable, and uniqueness is guaranteed even if two requests collide |
+| Status rules kept in a transition map | Easy to read and easy to change in one place |
+| Final statuses (Delivered, Cancelled) are locked | Finished orders keep a reliable history |
+| Update API accepts only `customerName` and `items` | The client cannot change `status`, `orderNumber` or `totalAmount` through the wrong API |
+| `PATCH` for status and `PUT` for the order data | PATCH changes one field, PUT updates the order content |
+| Items embedded in the order document | Fast reads and no joins, since items are always used with their order |
+| Secrets in `.env`, which is git-ignored | Database credentials are never pushed to GitHub |
+| 500 errors hide internal details from the client | The real error is only printed in the server log |
+
+### 10. Security and Data Safety
+
+- Credentials are read from environment variables and `.env` is excluded from git.
+- All input is validated, and strings are trimmed.
+- The client can only send the fields each API expects. Other fields are ignored.
+- IDs are checked for the correct MongoDB format before any database query.
+- Internal error details are not sent to the client.
+
+### 11. Known Limitations and Future Improvements
+
+| Area | Current state | Possible improvement |
+|------|---------------|----------------------|
+| Pagination | `GET /api/orders` returns all matching orders | Add `page` and `limit` |
+| Authentication | APIs are open | Add JWT login and roles |
+| Indexes | Unique index on `orderNumber` only | Add indexes on `status` and `orderDate` for faster filters |
+| Order number | Random 4 digits with a duplicate check and retry | Use an atomic counter for guaranteed sequence |
+| Delete | Hard delete | Soft delete (mark as deleted) to keep history |
+| Testing | Manual and Postman tests | Automated tests with Jest and Supertest |
+| Logging | Console output | Structured logging, for example with Winston |
+| Protection | None | Rate limiting and security headers (helmet) |
+| Deployment | Runs locally | Docker image and cloud deployment |
+
+---
 
 ## Setup Instructions
 
