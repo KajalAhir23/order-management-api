@@ -132,41 +132,7 @@ flowchart TD
 | Error handling | `errorHandler.js` | One place that turns any error into a clean JSON response |
 | Config | `db.js` | MongoDB connection |
 
-### 4. Request Lifecycle: Create Order
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant R as Router
-    participant V as Validator
-    participant K as Controller
-    participant U as Utils
-    participant M as Order Model
-    participant D as MongoDB
-
-    C->>R: POST /api/orders
-    R->>V: validateCreateOrder
-    alt invalid input
-        V-->>C: 400 Validation failed
-    else valid input
-        V->>K: createOrder
-        K->>U: calculateTotal(items)
-        U-->>K: totalAmount
-        K->>U: generateOrderNumber()
-        U->>D: does this order number already exist?
-        D-->>U: no
-        U-->>K: ORD-YYYYMMDD-XXXX
-        K->>M: Order.create(...)
-        M->>D: insert document
-        D-->>M: saved
-        M-->>K: order
-        K-->>C: 201 Created
-    end
-```
-
-If anything fails inside the controller, it calls `next(error)` and the global error handler sends the response.
-
-### 5. Order Status Workflow (State Machine)
+### 4. Order Status Workflow (State Machine)
 
 An order moves in one direction only. Delivered and Cancelled are final states.
 
@@ -184,7 +150,7 @@ stateDiagram-v2
 
 The allowed moves are stored in one map in `orderStatus.js`. The controller and the validation both read from it, so the rules live in a single place.
 
-### 6. Status Update Decision Flow
+### 5. Status Update Decision Flow
 
 ```mermaid
 flowchart TD
@@ -201,7 +167,7 @@ flowchart TD
 
 The update (PUT) and delete (DELETE) APIs use the same lock check: if the order is Delivered or Cancelled, they return `400`.
 
-### 7. Data Model Design
+### 6. Data Model Design
 
 ```mermaid
 erDiagram
@@ -225,7 +191,7 @@ erDiagram
 
 The items are **embedded** inside the order document instead of being stored in a separate collection. An order and its items are always read and written together, so one document gives faster reads, no joins, and an atomic save of the whole order.
 
-### 8. Filtering Flow
+### 7. Filtering Flow
 
 `GET /api/orders?status=Delivered&startDate=2026-12-15&endDate=2026-12-16`
 
@@ -234,7 +200,7 @@ The items are **embedded** inside the order document instead of being stored in 
 3. `endDate` is moved to the last millisecond of that day, so the whole end day is included.
 4. `Order.find(filter)` runs with the newest orders first. With no filters, all orders are returned.
 
-### 9. Key Design Decisions
+### 8. Key Design Decisions
 
 | Decision | Reason |
 |----------|--------|
@@ -251,7 +217,7 @@ The items are **embedded** inside the order document instead of being stored in 
 | Secrets in `.env`, which is git-ignored | Database credentials are never pushed to GitHub |
 | 500 errors hide internal details from the client | The real error is only printed in the server log |
 
-### 10. Security and Data Safety
+### 9. Security and Data Safety
 
 - Credentials are read from environment variables and `.env` is excluded from git.
 - All input is validated, and strings are trimmed.
@@ -259,7 +225,7 @@ The items are **embedded** inside the order document instead of being stored in 
 - IDs are checked for the correct MongoDB format before any database query.
 - Internal error details are not sent to the client.
 
-### 11. Known Limitations and Future Improvements
+### 10. Known Limitations and Future Improvements
 
 | Area | Current state | Possible improvement |
 |------|---------------|----------------------|
